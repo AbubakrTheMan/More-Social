@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#090b18">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <title>MORE — More Than Social</title>
 
 <style>
@@ -70,6 +72,20 @@ textarea,.profile-box input{width:100%;font:inherit;background:#090b18;border:1p
 .status.good{color:#9be6c0}.status.bad{color:#ff9aab}
 summary{cursor:pointer;color:#bda8ff;margin:10px 0}
 #myPosts .post{margin-bottom:8px}
+
+#view{min-width:0}#view img,#view video{max-width:100%;border-radius:12px;display:block}
+#view input,#view textarea{width:100%;font:inherit;background:#090b18;border:1px solid #303654;border-radius:10px;color:white;padding:11px;margin:5px 0}
+.pill{border:1px solid #45406f;background:#1a1e39;color:#d5ccff;border-radius:99px;padding:8px 16px;cursor:pointer}
+.link{background:none;border:0;color:inherit;padding:0;text-align:left;cursor:pointer;font:inherit}
+.row{display:flex;gap:8px;align-items:center}
+.avatar{overflow:hidden;flex:none}#view .avatar img,.avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.avatar.big{width:86px;height:86px;font-size:32px}
+.phead{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:center}.phead small{display:block}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;margin:18px 0}
+.grid button{aspect-ratio:1;overflow:hidden;background:#151a31;border:0;color:#d8dcf0;padding:0}
+#view .grid img,#view .grid video{width:100%;height:100%;object-fit:cover;border-radius:0}
+.install{display:flex;justify-content:space-between;align-items:center}
+summary{cursor:pointer}
 
 /* Welcome and authentication */
 .welcome-screen{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
@@ -175,7 +191,7 @@ summary{cursor:pointer;color:#bda8ff;margin:10px 0}
       </div>
 
       <div class="topright">
-        <input class="search" placeholder="Search people, topics, creators…">
+        <input class="search" id="search" type="search" placeholder="Search people, topics, creators…">
         <button class="profile-trigger" id="profileButton" aria-label="Open profile">
           <div class="avatar" id="topAvatar">M</div>
         </button>
@@ -195,23 +211,7 @@ summary{cursor:pointer;color:#bda8ff;margin:10px 0}
         <div class="tagline">More than social.</div>
       </aside>
 
-      <main>
-        <section class="hero">
-          <div class="eyebrow">WELCOME TO MORE</div>
-          <h1>YOUR WORLD,<br>MAKE IT MORE.</h1>
-          <p>Discover people, ideas and moments worth sharing. Your next connection starts here.</p>
-        </section>
-
-        <form class="post" id="composer">
-          <textarea id="postBody" maxlength="500" rows="3" placeholder="What’s happening?" aria-label="Write a post" required></textarea>
-          <div class="status" id="postStatus" role="status"></div>
-          <button class="auth-submit" id="postButton" type="submit">Post</button>
-        </form>
-
-        <div class="feedhead"><h2>Latest posts</h2><button id="refreshFeed" type="button">Refresh</button></div>
-        <div id="feed" aria-live="polite"></div>
-      </main>
-
+      <main id="view"></main>
     </div>
   </div>
 
@@ -226,33 +226,8 @@ summary{cursor:pointer;color:#bda8ff;margin:10px 0}
 
 <div class="toast" id="toast"></div>
 
-<!-- Profile and logout -->
-<div class="profile-overlay" id="profileOverlay">
-  <div class="profile-box">
-    <button class="profile-close" id="profileClose" aria-label="Close">×</button>
-    <div class="profile-avatar" id="profileAvatar">M</div>
-    <h2 id="profileName">Set up your profile</h2>
-    <p id="profileHandle"></p>
-    <p id="profileBio"></p>
-    <p id="profileEmail"></p>
-    <details id="editBox" open>
-      <summary>Edit profile</summary>
-      <form id="profileForm">
-        <input id="username" placeholder="Username (a–z, 0–9, _)" aria-label="Username" maxlength="20" autocapitalize="none" autocomplete="off" spellcheck="false" required>
-        <div class="status" id="usernameStatus" role="status"></div>
-        <input id="displayName" placeholder="Display name" aria-label="Display name" maxlength="50" required>
-        <textarea id="bio" rows="3" placeholder="Bio" aria-label="Bio" maxlength="160"></textarea>
-        <button class="auth-submit" id="saveButton" type="submit">Save profile</button>
-        <div class="status" id="profileStatus" role="status"></div>
-      </form>
-    </details>
-    <h3>Your posts</h3>
-    <div id="myPosts"></div>
-    <button class="logout-button" id="logoutButton">Log out</button>
-  </div>
-</div>
-
 <script type="module">
+import * as social from './social.js';
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
 const SUPABASE_URL = 'https://sixhenbrngngqiuqvqqk.supabase.co';
@@ -287,17 +262,11 @@ const authSwitch = document.getElementById('authSwitch');
 const forgotButton = document.getElementById('forgotButton');
 const resendButton = document.getElementById('resendButton');
 const authMessage = document.getElementById('authMessage');
-const profileOverlay = document.getElementById('profileOverlay');
-
 let currentMode = 'login';
 let currentSession = null;
 let recovering = false;
 let pendingEmail = '';
 let toastTimer;
-let myProfile = null;
-let loadedFor = null;
-let postWaiting = false;
-let nameTimer;
 
 function note(message) {
   const toast = document.getElementById('toast');
@@ -314,124 +283,17 @@ function showMessage(message, type = '') {
 
 function showApp(session) {
   if (recovering || !session?.user?.email_confirmed_at) return;
-
   currentSession = session;
   welcomeScreen.style.display = 'none';
   appShell.style.display = 'block';
-
-  const email = session.user.email || '';
-  const initial = email ? email.charAt(0).toUpperCase() : 'M';
-
-  document.getElementById('topAvatar').textContent = initial;
-  document.getElementById('profileAvatar').textContent = initial;
-  document.getElementById('profileEmail').textContent = email;
-
-  if (loadedFor !== session.user.id) {
-    loadedFor = session.user.id;
-    clearData();
-    setTimeout(() => { loadProfile(); loadFeed(); loadMyPosts(); }, 0);
-  }
-}
-
-const $ = id => document.getElementById(id);
-
-function clearData() {
-  myProfile = null;
-  $('profileForm').reset();
-  $('composer').reset();
-  $('feed').textContent = '';
-  $('myPosts').textContent = '';
-  $('profileName').textContent = 'Set up your profile';
-  $('profileHandle').textContent = $('profileBio').textContent = '';
-  ['postStatus', 'usernameStatus', 'profileStatus'].forEach(id => status(id, ''));
-  $('editBox').open = true;
-  postWaiting = false;
-}
-
-function status(id, message, type = '') {
-  $(id).textContent = message;
-  $(id).className = 'status ' + type;
-}
-
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  node.className = className;
-  node.textContent = text;
-  return node;
-}
-
-async function loadProfile() {
-  const userId = loadedFor;
-  const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
-  if (userId !== loadedFor) return;
-  if (error) return note('Could not load your profile.');
-  if (!data) return;
-  myProfile = data;
-  $('username').value = data.username;
-  $('displayName').value = data.display_name;
-  $('bio').value = data.bio;
-  $('profileName').textContent = data.display_name;
-  $('profileHandle').textContent = '@' + data.username;
-  $('profileBio').textContent = data.bio;
-  $('editBox').open = false;
-  $('topAvatar').textContent = $('profileAvatar').textContent = data.display_name.charAt(0).toUpperCase();
-}
-
-async function loadFeed() {
-  const userId = loadedFor;
-  const { data, error } = await supabase.from('posts')
-    .select('id, body, created_at, profiles(username, display_name)')
-    .order('created_at', { ascending: false })
-    .limit(30);
-  if (userId !== loadedFor) return;
-  const feed = $('feed');
-  feed.textContent = '';
-  if (error) return feed.append(element('p', 'handle', 'Could not load posts. Tap Refresh to try again.'));
-  if (!data.length) return feed.append(element('p', 'handle', 'No posts yet. Write the first one.'));
-  data.forEach(post => {
-    const card = element('article', 'post', '');
-    const top = element('div', 'posttop', '');
-    const who = element('div', '', '');
-    const when = new Date(post.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-    who.append(
-      element('div', 'user', post.profiles.display_name),
-      element('div', 'handle', '@' + post.profiles.username + ' · ' + when)
-    );
-    top.append(element('div', 'avatar', post.profiles.display_name.charAt(0).toUpperCase()), who);
-    card.append(top, element('p', '', post.body));
-    feed.append(card);
-  });
-}
-
-async function loadMyPosts() {
-  const userId = loadedFor;
-  const { data, error } = await supabase.from('posts')
-    .select('id, body, created_at')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false })
-    .limit(30);
-  if (userId !== loadedFor) return;
-  const list = $('myPosts');
-  list.textContent = '';
-  if (error) return list.append(element('p', '', 'Could not load your posts.'));
-  if (!data.length) return list.append(element('p', '', 'You have not posted yet.'));
-  data.forEach(post => list.append(element('article', 'post', post.body)));
-}
-
-/* Returns true, false, or null when the check could not run */
-async function usernameFree(name) {
-  const { data, error } = await supabase.from('profiles').select('id').eq('username', name).maybeSingle();
-  if (error) return null;
-  return !data || data.id === currentSession?.user.id;
+  setTimeout(() => social.start(supabase, session.user), 0);
 }
 
 function showWelcome() {
   currentSession = null;
-  loadedFor = null;
-  clearData();
+  social.stop();
   appShell.style.display = 'none';
   welcomeScreen.style.display = 'flex';
-  profileOverlay.style.display = 'none';
   setMode('login');
 }
 
@@ -484,10 +346,6 @@ function setMode(mode) {
   forgotButton.style.display = mode === 'login' ? 'block' : 'none';
 }
 
-function openProfile() {
-  if (currentSession) profileOverlay.style.display = 'flex';
-}
-
 authSwitch.addEventListener('click', () => {
   setMode(currentMode === 'signup' ? 'login' : 'signup');
 });
@@ -507,40 +365,6 @@ resendButton.addEventListener('click', async () => {
     error ? error.message : 'A new confirmation email has been requested. Check your inbox.',
     error ? 'error' : 'success'
   );
-});
-
-document.getElementById('profileButton').addEventListener('click', openProfile);
-document.getElementById('desktopProfile').addEventListener('click', openProfile);
-
-document.getElementById('profileClose').addEventListener('click', () => {
-  postWaiting = false;
-  profileOverlay.style.display = 'none';
-});
-
-profileOverlay.addEventListener('click', event => {
-  if (event.target !== profileOverlay) return;
-  postWaiting = false;
-  profileOverlay.style.display = 'none';
-});
-
-/* Sign out */
-document.getElementById('logoutButton').addEventListener('click', async () => {
-  const button = document.getElementById('logoutButton');
-  button.disabled = true;
-  button.textContent = 'Logging out…';
-
-  const { error } = await supabase.auth.signOut();
-
-  button.disabled = false;
-  button.textContent = 'Log out';
-
-  if (error) {
-    note(error.message);
-    return;
-  }
-
-  showWelcome();
-  note('You have signed out of MORE.');
 });
 
 /* Signup, login and password recovery */
@@ -688,92 +512,6 @@ try {
   );
 }
 
-/* Profile, posts and navigation */
-$('username').addEventListener('input', () => {
-  const name = $('username').value.trim().toLowerCase();
-  $('username').value = name;
-  clearTimeout(nameTimer);
-  if (!name) return status('usernameStatus', '');
-  if (!/^[a-z0-9_]{3,20}$/.test(name)) {
-    return status('usernameStatus', 'Use 3–20 letters, numbers or _ (no spaces).', 'bad');
-  }
-  status('usernameStatus', 'Checking…');
-  nameTimer = setTimeout(async () => {
-    const free = await usernameFree(name);
-    if ($('username').value !== name) return;
-    if (free === null) return status('usernameStatus', 'Could not check right now.', 'bad');
-    status('usernameStatus', free ? '✓ @' + name + ' is available' : '✗ @' + name + ' is taken', free ? 'good' : 'bad');
-  }, 400);
-});
-
-$('profileForm').addEventListener('submit', async event => {
-  event.preventDefault();
-  const username = $('username').value.trim().toLowerCase();
-  const displayName = $('displayName').value.trim();
-  if (!/^[a-z0-9_]{3,20}$/.test(username)) return status('profileStatus', 'Check your username.', 'bad');
-  if (!displayName) return status('profileStatus', 'Enter a display name.', 'bad');
-
-  $('saveButton').disabled = true;
-  status('profileStatus', 'Saving…');
-  const { error } = await supabase.from('profiles').upsert({
-    id: currentSession.user.id,
-    username,
-    display_name: displayName,
-    bio: $('bio').value.trim()
-  });
-  $('saveButton').disabled = false;
-  if (error) {
-    return status('profileStatus', error.code === '23505' ? 'That username is taken.' : 'Not saved: ' + error.message, 'bad');
-  }
-  status('usernameStatus', '');
-  status('profileStatus', '');
-  await loadProfile();
-  loadFeed();
-  note('Profile saved.');
-  if (postWaiting) {
-    postWaiting = false;
-    profileOverlay.style.display = 'none';
-    $('composer').requestSubmit();
-  }
-});
-
-$('composer').addEventListener('submit', async event => {
-  event.preventDefault();
-  const body = $('postBody').value.trim();
-  if (!body) return status('postStatus', 'Write something first.', 'bad');
-  $('postButton').disabled = true;
-  status('postStatus', 'Posting…');
-  if (!myProfile) await loadProfile();
-  if (!myProfile) {
-    $('postButton').disabled = false;
-    postWaiting = true;
-    status('postStatus', 'Not posted yet. Save your profile first.', 'bad');
-    status('profileStatus', 'Choose a username and display name. Your post will publish when you save.');
-    return openProfile();
-  }
-  const { error } = await supabase.from('posts').insert({ user_id: currentSession.user.id, body });
-  $('postButton').disabled = false;
-  if (error) return status('postStatus', 'Not posted: ' + error.message, 'bad');
-  $('composer').reset();
-  status('postStatus', '✓ Posted', 'good');
-  await loadFeed();
-  loadMyPosts();
-});
-
-$('refreshFeed').addEventListener('click', loadFeed);
-
-document.querySelectorAll('[data-nav]').forEach(button => {
-  button.addEventListener('click', () => {
-    const destination = button.dataset.nav;
-    if (destination === 'Profile') return openProfile();
-    if (destination === 'Create') return $('postBody').focus();
-    if (destination === 'Home') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return loadFeed();
-    }
-    note(destination + ' is coming in the next build.');
-  });
-});
 </script>
 </body>
 </html>
