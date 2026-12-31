@@ -21,7 +21,7 @@ button,input{font:inherit}
 .avatar{width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,var(--purple),var(--blue),var(--pink));display:grid;place-items:center;font-weight:800}
 .topright{display:flex;align-items:center;gap:12px}
 .profile-trigger{border:0;background:transparent;color:white;cursor:pointer;display:flex;align-items:center;gap:9px}
-.layout{display:grid;grid-template-columns:190px minmax(0,1fr) 240px;gap:25px;padding-top:26px}
+.layout{display:grid;grid-template-columns:190px minmax(0,680px);gap:25px;padding-top:26px}
 .nav{display:grid;gap:8px}
 .nav button{border:0;background:transparent;color:#aeb6d3;text-align:left;padding:12px 14px;border-radius:13px;font-weight:650;cursor:pointer}
 .nav button.active,.nav button:hover{background:#1a1e39;color:white}
@@ -61,6 +61,11 @@ button,input{font:inherit}
 .mobilebar b{display:block;font-size:18px;color:white}
 .toast{position:fixed;bottom:85px;left:50%;transform:translateX(-50%);background:#252b48;border:1px solid #4a527b;padding:10px 16px;border-radius:999px;display:none;z-index:1200;max-width:90%;text-align:center}
 
+textarea,.profile-box input{width:100%;font:inherit;background:#090b18;border:1px solid #303654;border-radius:10px;color:white;padding:11px;margin:5px 0;resize:vertical}
+.feedhead button{background:none;border:0;color:#bda8ff;cursor:pointer}
+.post p{white-space:pre-wrap;overflow-wrap:anywhere}
+.profile-box{max-height:100%;overflow:auto}
+
 /* Welcome and authentication */
 .welcome-screen{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
 .welcome-card{width:min(430px,100%);background:rgba(17,21,40,.97);border:1px solid #34305f;border-radius:25px;padding:30px 26px;box-shadow:0 25px 90px #0008}
@@ -95,7 +100,7 @@ button,input{font:inherit}
 .logout-button{width:100%;padding:12px;border:1px solid #85465c;background:#321c2c;color:#ffb5c4;border-radius:10px;font-weight:700;margin-top:15px}
 .profile-avatar{width:58px;height:58px;border-radius:50%;background:linear-gradient(135deg,var(--purple),var(--blue),var(--pink));display:grid;place-items:center;font-size:22px;font-weight:800;margin-bottom:14px}
 
-@media(max-width:900px){.layout{grid-template-columns:165px minmax(0,1fr)}.right{display:none}}
+@media(max-width:900px){.layout{grid-template-columns:165px minmax(0,1fr)}}
 @media(max-width:650px){
 .shell{padding:14px 14px 90px}
 .top{padding-bottom:15px}
@@ -192,62 +197,15 @@ button,input{font:inherit}
           <p>Discover people, ideas and moments worth sharing. Your next connection starts here.</p>
         </section>
 
-        <section class="stories">
-          <div class="story"><div class="ring"><span>＋</span></div>Your story</div>
-          <div class="story"><div class="ring"><span>JD</span></div>jide.d</div>
-          <div class="story"><div class="ring"><span>AM</span></div>amina</div>
-          <div class="story"><div class="ring"><span>TK</span></div>t.kay</div>
-          <div class="story"><div class="ring"><span>ZE</span></div>zeecreates</div>
-          <div class="story"><div class="ring"><span>MO</span></div>morenike</div>
-        </section>
+        <form class="post" id="composer">
+          <textarea id="postBody" maxlength="500" rows="3" placeholder="What’s happening?" aria-label="Write a post" required></textarea>
+          <button class="auth-submit" id="postButton" type="submit">Post</button>
+        </form>
 
-        <div class="feedhead">
-          <h2>For you</h2>
-          <span>Fresh perspectives, every day</span>
-        </div>
-
-        <article class="post">
-          <div class="posttop">
-            <div class="avatar">JD</div>
-            <div><div class="user">Jide Daniels</div><div class="handle">@jide.daniels · 2h</div></div>
-            <div class="more">•••</div>
-          </div>
-          <p>Building something meaningful takes patience. Keep showing up, keep learning, and let the work speak. 🚀</p>
-          <div class="visual"><strong>KEEP<br>BUILDING.</strong></div>
-          <div class="actions">
-            <button class="like">♡ <span>128</span></button>
-            <button class="comment">◯ 24</button>
-            <button class="share">↗ Share</button>
-          </div>
-        </article>
-
-        <article class="post">
-          <div class="posttop">
-            <div class="avatar">AM</div>
-            <div><div class="user">Amina Yusuf</div><div class="handle">@aminay · 4h</div></div>
-          </div>
-          <p>One small win today. Sometimes progress is simply refusing to give up on the plan.</p>
-          <div class="actions">
-            <button class="like">♡ <span>86</span></button>
-            <button class="comment">◯ 11</button>
-            <button class="share">↗ Share</button>
-          </div>
-        </article>
+        <div class="feedhead"><h2>Latest posts</h2><button id="refreshFeed" type="button">Refresh</button></div>
+        <div id="feed" aria-live="polite"></div>
       </main>
 
-      <aside class="right">
-        <div class="rightcard">
-          <h3>What's happening</h3>
-          <div class="trend"><small>Trending in MORE</small><b>#CreatorEconomy</b><small>2.4k posts</small></div>
-          <div class="trend"><small>Technology · Trending</small><b>#BuildInPublic</b><small>1.8k posts</small></div>
-          <div class="trend"><small>Community · Popular</small><b>#NaijaCreators</b><small>940 posts</small></div>
-        </div>
-        <div class="rightcard">
-          <h3>People to discover</h3>
-          <div class="person"><div class="avatar">TK</div><div><b>T.Kay</b><small>@tkaycreates</small></div><button class="follow">Follow</button></div>
-          <div class="person"><div class="avatar">ZE</div><div><b>Zee Creates</b><small>@zeecreates</small></div><button class="follow">Follow</button></div>
-        </div>
-      </aside>
     </div>
   </div>
 
@@ -269,7 +227,12 @@ button,input{font:inherit}
     <div class="profile-avatar" id="profileAvatar">M</div>
     <h2>Your profile</h2>
     <p id="profileEmail"></p>
-    <p>Account settings and profile features will grow as MORE develops.</p>
+    <form id="profileForm">
+      <input id="username" placeholder="Username (a–z, 0–9, _)" aria-label="Username" pattern="[a-z0-9_]{3,20}" minlength="3" maxlength="20" autocapitalize="none" required>
+      <input id="displayName" placeholder="Display name" aria-label="Display name" maxlength="50" required>
+      <textarea id="bio" rows="3" placeholder="Bio" aria-label="Bio" maxlength="160"></textarea>
+      <button class="auth-submit" type="submit">Save profile</button>
+    </form>
     <button class="logout-button" id="logoutButton">Log out</button>
   </div>
 </div>
@@ -316,6 +279,8 @@ let currentSession = null;
 let recovering = false;
 let pendingEmail = '';
 let toastTimer;
+let myProfile = null;
+let loadedFor = null;
 
 function note(message) {
   const toast = document.getElementById('toast');
@@ -343,10 +308,73 @@ function showApp(session) {
   document.getElementById('topAvatar').textContent = initial;
   document.getElementById('profileAvatar').textContent = initial;
   document.getElementById('profileEmail').textContent = email;
+
+  if (loadedFor !== session.user.id) {
+    loadedFor = session.user.id;
+    clearData();
+    setTimeout(() => { loadProfile(); loadFeed(); }, 0);
+  }
+}
+
+const $ = id => document.getElementById(id);
+
+function clearData() {
+  myProfile = null;
+  $('profileForm').reset();
+  $('composer').reset();
+  $('feed').textContent = '';
+}
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+async function loadProfile() {
+  const userId = loadedFor;
+  const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
+  if (userId !== loadedFor) return;
+  if (error) return note('Could not load your profile.');
+  if (!data) return;
+  myProfile = data;
+  $('username').value = data.username;
+  $('displayName').value = data.display_name;
+  $('bio').value = data.bio;
+  $('topAvatar').textContent = $('profileAvatar').textContent = data.display_name.charAt(0).toUpperCase();
+}
+
+async function loadFeed() {
+  const userId = loadedFor;
+  const { data, error } = await supabase.from('posts')
+    .select('id, body, created_at, profiles(username, display_name)')
+    .order('created_at', { ascending: false })
+    .limit(30);
+  if (userId !== loadedFor) return;
+  const feed = $('feed');
+  feed.textContent = '';
+  if (error) return feed.append(element('p', 'handle', 'Could not load posts. Tap Refresh to try again.'));
+  if (!data.length) return feed.append(element('p', 'handle', 'No posts yet. Write the first one.'));
+  data.forEach(post => {
+    const card = element('article', 'post', '');
+    const top = element('div', 'posttop', '');
+    const who = element('div', '', '');
+    const when = new Date(post.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    who.append(
+      element('div', 'user', post.profiles.display_name),
+      element('div', 'handle', '@' + post.profiles.username + ' · ' + when)
+    );
+    top.append(element('div', 'avatar', post.profiles.display_name.charAt(0).toUpperCase()), who);
+    card.append(top, element('p', '', post.body));
+    feed.append(card);
+  });
 }
 
 function showWelcome() {
   currentSession = null;
+  loadedFor = null;
+  clearData();
   appShell.style.display = 'none';
   welcomeScreen.style.display = 'flex';
   profileOverlay.style.display = 'none';
@@ -603,46 +631,50 @@ try {
   );
 }
 
-/* MORE navigation */
+/* Profile, posts and navigation */
+$('profileForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const { error } = await supabase.from('profiles').upsert({
+    id: currentSession.user.id,
+    username: $('username').value.trim(),
+    display_name: $('displayName').value.trim(),
+    bio: $('bio').value.trim()
+  });
+  if (error) return note(error.code === '23505' ? 'That username is taken.' : 'Could not save. Check your details.');
+  await loadProfile();
+  await loadFeed();
+  profileOverlay.style.display = 'none';
+  note('Profile saved.');
+});
+
+$('composer').addEventListener('submit', async event => {
+  event.preventDefault();
+  const body = $('postBody').value.trim();
+  if (!body) return note('Write something first.');
+  if (!myProfile) {
+    openProfile();
+    return note('Set up your profile before posting.');
+  }
+  $('postButton').disabled = true;
+  const { error } = await supabase.from('posts').insert({ user_id: currentSession.user.id, body });
+  $('postButton').disabled = false;
+  if (error) return note('Could not post. Your text is still here.');
+  $('composer').reset();
+  await loadFeed();
+});
+
+$('refreshFeed').addEventListener('click', loadFeed);
+
 document.querySelectorAll('[data-nav]').forEach(button => {
   button.addEventListener('click', () => {
     const destination = button.dataset.nav;
-
-    document.querySelectorAll('.nav button').forEach(item => {
-      item.classList.toggle('active', item.dataset.nav === destination);
-    });
-
-    if (destination === 'Profile') {
-      openProfile();
-    } else {
-      note(destination === 'Home'
-        ? 'You’re on Home'
-        : destination + ' is coming in the next build.');
+    if (destination === 'Profile') return openProfile();
+    if (destination === 'Create') return $('postBody').focus();
+    if (destination === 'Home') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return loadFeed();
     }
-  });
-});
-
-/* Demo interactions — not yet saved to a database */
-document.querySelectorAll('.like').forEach(button => {
-  button.addEventListener('click', () => {
-    const count = button.querySelector('span');
-    const number = Number(count.textContent);
-    const liked = button.classList.toggle('liked');
-
-    count.textContent = liked ? number + 1 : number - 1;
-    button.firstChild.textContent = liked ? '♥ ' : '♡ ';
-  });
-});
-
-document.querySelectorAll('.comment,.share,.follow').forEach(button => {
-  button.addEventListener('click', () => {
-    note(
-      button.classList.contains('follow')
-        ? 'Following will be available in a future build.'
-        : button.classList.contains('share')
-        ? 'Sharing will be enabled in a future build.'
-        : 'Comments will be enabled in a future build.'
-    );
+    note(destination + ' is coming in the next build.');
   });
 });
 </script>
