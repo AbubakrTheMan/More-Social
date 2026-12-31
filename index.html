@@ -66,6 +66,11 @@ textarea,.profile-box input{width:100%;font:inherit;background:#090b18;border:1p
 .post p{white-space:pre-wrap;overflow-wrap:anywhere}
 .profile-box{max-height:100%;overflow:auto}
 
+.status{min-height:20px;font-size:13px;margin-top:6px;color:#c7b9ff}
+.status.good{color:#9be6c0}.status.bad{color:#ff9aab}
+summary{cursor:pointer;color:#bda8ff;margin:10px 0}
+#myPosts .post{margin-bottom:8px}
+
 /* Welcome and authentication */
 .welcome-screen{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
 .welcome-card{width:min(430px,100%);background:rgba(17,21,40,.97);border:1px solid #34305f;border-radius:25px;padding:30px 26px;box-shadow:0 25px 90px #0008}
@@ -199,6 +204,7 @@ textarea,.profile-box input{width:100%;font:inherit;background:#090b18;border:1p
 
         <form class="post" id="composer">
           <textarea id="postBody" maxlength="500" rows="3" placeholder="What’s happening?" aria-label="Write a post" required></textarea>
+          <div class="status" id="postStatus" role="status"></div>
           <button class="auth-submit" id="postButton" type="submit">Post</button>
         </form>
 
@@ -225,14 +231,23 @@ textarea,.profile-box input{width:100%;font:inherit;background:#090b18;border:1p
   <div class="profile-box">
     <button class="profile-close" id="profileClose" aria-label="Close">×</button>
     <div class="profile-avatar" id="profileAvatar">M</div>
-    <h2>Your profile</h2>
+    <h2 id="profileName">Set up your profile</h2>
+    <p id="profileHandle"></p>
+    <p id="profileBio"></p>
     <p id="profileEmail"></p>
-    <form id="profileForm">
-      <input id="username" placeholder="Username (a–z, 0–9, _)" aria-label="Username" pattern="[a-z0-9_]{3,20}" minlength="3" maxlength="20" autocapitalize="none" required>
-      <input id="displayName" placeholder="Display name" aria-label="Display name" maxlength="50" required>
-      <textarea id="bio" rows="3" placeholder="Bio" aria-label="Bio" maxlength="160"></textarea>
-      <button class="auth-submit" type="submit">Save profile</button>
-    </form>
+    <details id="editBox" open>
+      <summary>Edit profile</summary>
+      <form id="profileForm">
+        <input id="username" placeholder="Username (a–z, 0–9, _)" aria-label="Username" maxlength="20" autocapitalize="none" autocomplete="off" spellcheck="false" required>
+        <div class="status" id="usernameStatus" role="status"></div>
+        <input id="displayName" placeholder="Display name" aria-label="Display name" maxlength="50" required>
+        <textarea id="bio" rows="3" placeholder="Bio" aria-label="Bio" maxlength="160"></textarea>
+        <button class="auth-submit" id="saveButton" type="submit">Save profile</button>
+        <div class="status" id="profileStatus" role="status"></div>
+      </form>
+    </details>
+    <h3>Your posts</h3>
+    <div id="myPosts"></div>
     <button class="logout-button" id="logoutButton">Log out</button>
   </div>
 </div>
@@ -281,6 +296,8 @@ let pendingEmail = '';
 let toastTimer;
 let myProfile = null;
 let loadedFor = null;
+let postWaiting = false;
+let nameTimer;
 
 function note(message) {
   const toast = document.getElementById('toast');
@@ -312,7 +329,7 @@ function showApp(session) {
   if (loadedFor !== session.user.id) {
     loadedFor = session.user.id;
     clearData();
-    setTimeout(() => { loadProfile(); loadFeed(); }, 0);
+    setTimeout(() => { loadProfile(); loadFeed(); loadMyPosts(); }, 0);
   }
 }
 
@@ -323,6 +340,17 @@ function clearData() {
   $('profileForm').reset();
   $('composer').reset();
   $('feed').textContent = '';
+  $('myPosts').textContent = '';
+  $('profileName').textContent = 'Set up your profile';
+  $('profileHandle').textContent = $('profileBio').textContent = '';
+  ['postStatus', 'usernameStatus', 'profileStatus'].forEach(id => status(id, ''));
+  $('editBox').open = true;
+  postWaiting = false;
+}
+
+function status(id, message, type = '') {
+  $(id).textContent = message;
+  $(id).className = 'status ' + type;
 }
 
 function element(tag, className, text) {
@@ -342,6 +370,10 @@ async function loadProfile() {
   $('username').value = data.username;
   $('displayName').value = data.display_name;
   $('bio').value = data.bio;
+  $('profileName').textContent = data.display_name;
+  $('profileHandle').textContent = '@' + data.username;
+  $('profileBio').textContent = data.bio;
+  $('editBox').open = false;
   $('topAvatar').textContent = $('profileAvatar').textContent = data.display_name.charAt(0).toUpperCase();
 }
 
@@ -369,6 +401,28 @@ async function loadFeed() {
     card.append(top, element('p', '', post.body));
     feed.append(card);
   });
+}
+
+async function loadMyPosts() {
+  const userId = loadedFor;
+  const { data, error } = await supabase.from('posts')
+    .select('id, body, created_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(30);
+  if (userId !== loadedFor) return;
+  const list = $('myPosts');
+  list.textContent = '';
+  if (error) return list.append(element('p', '', 'Could not load your posts.'));
+  if (!data.length) return list.append(element('p', '', 'You have not posted yet.'));
+  data.forEach(post => list.append(element('article', 'post', post.body)));
+}
+
+/* Returns true, false, or null when the check could not run */
+async function usernameFree(name) {
+  const { data, error } = await supabase.from('profiles').select('id').eq('username', name).maybeSingle();
+  if (error) return null;
+  return !data || data.id === currentSession?.user.id;
 }
 
 function showWelcome() {
@@ -459,11 +513,14 @@ document.getElementById('profileButton').addEventListener('click', openProfile);
 document.getElementById('desktopProfile').addEventListener('click', openProfile);
 
 document.getElementById('profileClose').addEventListener('click', () => {
+  postWaiting = false;
   profileOverlay.style.display = 'none';
 });
 
 profileOverlay.addEventListener('click', event => {
-  if (event.target === profileOverlay) profileOverlay.style.display = 'none';
+  if (event.target !== profileOverlay) return;
+  postWaiting = false;
+  profileOverlay.style.display = 'none';
 });
 
 /* Sign out */
@@ -632,35 +689,75 @@ try {
 }
 
 /* Profile, posts and navigation */
+$('username').addEventListener('input', () => {
+  const name = $('username').value.trim().toLowerCase();
+  $('username').value = name;
+  clearTimeout(nameTimer);
+  if (!name) return status('usernameStatus', '');
+  if (!/^[a-z0-9_]{3,20}$/.test(name)) {
+    return status('usernameStatus', 'Use 3–20 letters, numbers or _ (no spaces).', 'bad');
+  }
+  status('usernameStatus', 'Checking…');
+  nameTimer = setTimeout(async () => {
+    const free = await usernameFree(name);
+    if ($('username').value !== name) return;
+    if (free === null) return status('usernameStatus', 'Could not check right now.', 'bad');
+    status('usernameStatus', free ? '✓ @' + name + ' is available' : '✗ @' + name + ' is taken', free ? 'good' : 'bad');
+  }, 400);
+});
+
 $('profileForm').addEventListener('submit', async event => {
   event.preventDefault();
+  const username = $('username').value.trim().toLowerCase();
+  const displayName = $('displayName').value.trim();
+  if (!/^[a-z0-9_]{3,20}$/.test(username)) return status('profileStatus', 'Check your username.', 'bad');
+  if (!displayName) return status('profileStatus', 'Enter a display name.', 'bad');
+
+  $('saveButton').disabled = true;
+  status('profileStatus', 'Saving…');
   const { error } = await supabase.from('profiles').upsert({
     id: currentSession.user.id,
-    username: $('username').value.trim(),
-    display_name: $('displayName').value.trim(),
+    username,
+    display_name: displayName,
     bio: $('bio').value.trim()
   });
-  if (error) return note(error.code === '23505' ? 'That username is taken.' : 'Could not save. Check your details.');
+  $('saveButton').disabled = false;
+  if (error) {
+    return status('profileStatus', error.code === '23505' ? 'That username is taken.' : 'Not saved: ' + error.message, 'bad');
+  }
+  status('usernameStatus', '');
+  status('profileStatus', '');
   await loadProfile();
-  await loadFeed();
-  profileOverlay.style.display = 'none';
+  loadFeed();
   note('Profile saved.');
+  if (postWaiting) {
+    postWaiting = false;
+    profileOverlay.style.display = 'none';
+    $('composer').requestSubmit();
+  }
 });
 
 $('composer').addEventListener('submit', async event => {
   event.preventDefault();
   const body = $('postBody').value.trim();
-  if (!body) return note('Write something first.');
-  if (!myProfile) {
-    openProfile();
-    return note('Set up your profile before posting.');
-  }
+  if (!body) return status('postStatus', 'Write something first.', 'bad');
   $('postButton').disabled = true;
+  status('postStatus', 'Posting…');
+  if (!myProfile) await loadProfile();
+  if (!myProfile) {
+    $('postButton').disabled = false;
+    postWaiting = true;
+    status('postStatus', 'Not posted yet. Save your profile first.', 'bad');
+    status('profileStatus', 'Choose a username and display name. Your post will publish when you save.');
+    return openProfile();
+  }
   const { error } = await supabase.from('posts').insert({ user_id: currentSession.user.id, body });
   $('postButton').disabled = false;
-  if (error) return note('Could not post. Your text is still here.');
+  if (error) return status('postStatus', 'Not posted: ' + error.message, 'bad');
   $('composer').reset();
+  status('postStatus', '✓ Posted', 'good');
   await loadFeed();
+  loadMyPosts();
 });
 
 $('refreshFeed').addEventListener('click', loadFeed);
