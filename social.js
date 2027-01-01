@@ -33,13 +33,36 @@ function face(p, urls, cls = 'avatar') {
 function picker(content, cls, accept, onpick) {
   const input = el('input', { type: 'file', accept, hidden: true });
   const label = el('label', { className: cls }, el('span', {}, content), input);
-  input.onchange = () => input.files[0] && onpick(input.files[0], input);
+  input.onchange = async () => {
+    const picked = input.files[0];
+    if (!picked) return;
+    try {
+      if (picked.size > 52428800) throw Error('Files must be under 25 MB.');
+      const copy = new File([await picked.arrayBuffer()], picked.name, { type: picked.type });
+      onpick(copy, input);
+    } catch (e) {
+      say(e.message.includes('25 MB') ? e.message : 'Could not read that file. Save it to your phone, then choose it again.');
+      input.value = '';
+    }
+  };
   return label;
+}
+/* try both ways a browser can open a picture; null if neither works */
+async function decode(file) {
+  try { return await createImageBitmap(file); } catch {}
+  const image = new Image(), url = URL.createObjectURL(file);
+  try { image.src = url; await image.decode(); return image.naturalWidth ? image : null; }
+  catch { return null; }
+  finally { URL.revokeObjectURL(url); }
 }
 /* phone photos are large: resize to 1440px JPEG before upload */
 async function shrink(file) {
   if (!file.type.startsWith('image/') || file.type === 'image/gif') return file;
-  const image = await createImageBitmap(file).catch(() => { throw Error('This photo format is not supported. Try a JPG, PNG or screenshot.'); });
+  const image = await decode(file);
+  if (!image) {
+    if (/^image\/(jpeg|png|webp)$/.test(file.type)) return file;
+    throw Error('Your phone’s browser cannot open this picture. Take a screenshot of it and share that.');
+  }
   const scale = Math.min(1, 1440 / Math.max(image.width, image.height));
   const canvas = el('canvas', { width: Math.round(image.width * scale), height: Math.round(image.height * scale) });
   const ctx = canvas.getContext('2d');
@@ -225,7 +248,8 @@ function editForm() {
 
 /* move and zoom inside a grid; nothing is saved until Save */
 async function cropper(file) {
-  const image = await createImageBitmap(file).catch(() => { throw Error('This photo format is not supported. Try a JPG, PNG or screenshot.'); });
+  const image = await decode(file);
+  if (!image) throw Error('Your phone’s browser cannot open this picture. Take a screenshot of it and share that.');
   const size = 640, canvas = el('canvas', { width: size, height: size });
   const zoom = el('input', { type: 'range', min: 1, max: 4, step: 0.01, value: 1, ariaLabel: 'Zoom' });
   let x = 0, y = 0, from;
