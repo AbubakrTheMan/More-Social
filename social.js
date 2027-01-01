@@ -1,5 +1,72 @@
 let db, uid, me, run = 0, prompt, badgeTimer, chatTimer;
 const $ = id => document.getElementById(id);
+/* per-phone settings */
+const pref = (key, value) => { try { return localStorage.getItem('more-' + key) ?? value; } catch { return value; } };
+const keep = (key, value) => { try { localStorage.setItem('more-' + key, value); } catch {} };
+const theme = name => {
+  document.documentElement.dataset.theme = name;
+  document.querySelector('meta[name=theme-color]').content = { light: '#ffffff', black: '#000000' }[name] || '#090b18';
+};
+theme(pref('theme', 'dark'));
+
+/* tones are generated here, so there is nothing to download */
+const TONES = { Chime: [[880, 0], [1319, .12]], Pop: [[420, 0], [700, .06]], Bell: [[1047, 0], [784, .18], [1047, .36]], Silent: [] };
+let audio, seen;
+const unlock = () => { try { audio ||= new AudioContext(); audio.resume(); } catch {} };
+addEventListener('pointerdown', unlock);
+function play(name = pref('tone', 'Chime')) {
+  unlock();
+  for (const [hz, at] of TONES[name] || []) {
+    const osc = audio.createOscillator(), gain = audio.createGain(), t = audio.currentTime + at;
+    osc.frequency.value = hz;
+    gain.gain.setValueAtTime(.25, t); gain.gain.exponentialRampToValueAtTime(.001, t + .35);
+    osc.connect(gain).connect(audio.destination); osc.start(t); osc.stop(t + .36);
+  }
+}
+/* push: alerts that arrive when MORE is closed */
+let pushing = false;
+const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const server = async body => check(await db.functions.invoke('push', { body }));
+async function pushOn() {
+  if (!canPush() || Notification.permission !== 'granted' || pref('alerts', 'on') !== 'on') return false;
+  const worker = await navigator.serviceWorker.ready;
+  let sub = await worker.pushManager.getSubscription();
+  if (!sub) {
+    const { key } = await server({ action: 'key' });
+    const raw = atob(key.replace(/-/g, '+').replace(/_/g, '/'));
+    sub = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, c => c.charCodeAt(0)) });
+  }
+  await server({ action: 'subscribe', subscription: sub.toJSON(), silent: pref('tone', 'Chime') === 'Silent' });
+  return pushing = true;
+}
+async function pushOff() {
+  pushing = false;
+  if (!canPush()) return;
+  const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+  if (!sub) return;
+  await server({ action: 'unsubscribe', subscription: sub.toJSON() }).catch(() => {});
+  await sub.unsubscribe();
+}
+async function turnOn() {
+  if (canPush()) await Notification.requestPermission();
+  try { if (await pushOn()) say('Notifications are on.'); }
+  catch { say('Could not turn on phone notifications. Try again.'); }
+}
+function alertCard() {
+  if (!canPush() || Notification.permission !== 'default' || pref('alerts', 'on') !== 'on') return null;
+  const card = el('div', { className: 'rightcard install' }, el('b', { textContent: 'Get alerts when MORE is closed' }),
+    btn('Turn on', async () => { await turnOn(); card.remove(); }));
+  return card;
+}
+
+async function alertUser(text) {
+  if (pref('alerts', 'on') !== 'on') return;
+  play(); say(text);
+  if (!pushing && document.hidden && globalThis.Notification?.permission === 'granted') {
+    const worker = await navigator.serviceWorker?.getRegistration();
+    worker?.showNotification('MORE', { body: text, icon: '/icon-192.png', tag: text, silent: pref('tone', 'Chime') === 'Silent' });
+  }
+}
 const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt = e; });
@@ -168,7 +235,7 @@ function installCard() {
 
 async function home() {
   const rows = check(await posts()), urls = await signPosts(rows);
-  return [installCard(), ...rows.map(p => card(p, urls)), !rows.length && el('p', { textContent: 'No posts yet. Tap Create to share the first one.' })];
+  return [alertCard(), installCard(), ...rows.map(p => card(p, urls)), !rows.length && el('p', { textContent: 'No posts yet. Tap Create to share the first one.' })];
 }
 const topbar = (title, back, right) => el('div', { className: 'topbar' }, btn('←', back, 'link back'), el('b', { textContent: title }), right || el('span'));
 
@@ -310,12 +377,42 @@ function sheet(...items) {
   $('view').append(shade);
 }
 
+function choices(title, options, current, pick) {
+  const row = el('div', { className: 'choices' }, ...options.map(([value, label]) => {
+    const b = btn(label, () => { [...row.children].forEach(c => c.classList.remove('on')); b.classList.add('on'); pick(value); });
+    if (value === current) b.classList.add('on');
+    return b;
+  }));
+  return el('section', { className: 'rightcard' }, el('h3', { textContent: title }), row);
+}
+async function settings() {
+  const note = el('div', { className: 'status' });
+  const explain = () => {
+    const state = globalThis.Notification?.permission;
+    note.textContent = pref('alerts', 'on') !== 'on' ? 'Notifications are off.'
+      : !canPush() ? 'Sounds play inside MORE. For alerts when it is closed, install MORE first (iPhone needs iOS 16.4 or later).'
+      : state === 'denied' ? 'Blocked. Allow notifications for this site in your browser settings.'
+      : pushing ? 'On. Alerts arrive even when MORE is closed, with your phone’s own sound.'
+      : 'Tap On to get alerts when MORE is closed.';
+  };
+  const alerts = choices('Notifications', [['on', 'On'], ['off', 'Off']], pref('alerts', 'on'), async value => {
+    keep('alerts', value);
+    if (value === 'on') await turnOn(); else await pushOff().catch(() => {});
+    explain();
+  });
+  alerts.append(note); explain();
+  return [topbar('Settings', () => go('profile')),
+    choices('Theme', [['dark', 'Midnight blue'], ['black', 'Black'], ['light', 'Light']], pref('theme', 'dark'), v => { keep('theme', v); theme(v); }),
+    alerts,
+    choices('Notification tone', Object.keys(TONES).map(t => [t, t]), pref('tone', 'Chime'), t => { keep('tone', t); play(t); pushOn().catch(() => {}); })];
+}
+
 async function profile(id = uid) {
   const own = id === uid;
   const p = check(await db.from('profiles').select('*').eq('id', id).maybeSingle());
   const menu = () => {
-    const out = btn('Log out', () => act(out, async () => check(await db.auth.signOut())), 'item danger');
-    sheet(installCard(), out);
+    const out = btn('Log out', () => act(out, async () => { await pushOff().catch(() => {}); check(await db.auth.signOut()); }), 'item danger');
+    sheet(btn('⚙ Settings and notifications', () => go('settings'), 'item'), installCard(), out);
   };
   if (!p) return [topbar('Set up your profile', () => go('home'), btn('☰', menu, 'link menu')), editForm()];
   const count = col => db.from('follows').select('*', { count: 'exact', head: true }).eq(col, id);
@@ -361,9 +458,22 @@ async function post(id) {
 
 const PERSON = 'id,username,display_name,avatar_path';
 async function badge() {
-  if (!uid || document.hidden) return;
-  const { count } = await db.from('messages').select('*', { count: 'exact', head: true }).eq('recipient_id', uid).is('read_at', null);
-  document.querySelectorAll('[data-nav=Inbox]').forEach(b => b.dataset.badge = count || '');
+  if (!uid) return;
+  const id = uid;
+  const [unread, fans, talk] = await Promise.all([
+    db.from('messages').select('id', { count: 'exact' }).eq('recipient_id', id).is('read_at', null).order('id', { ascending: false }).limit(1),
+    db.from('follows').select('*', { count: 'exact', head: true }).eq('followee_id', id),
+    db.from('comments').select('id,post:posts!inner(user_id)', { count: 'exact', head: true }).eq('post.user_id', id).neq('user_id', id)]);
+  if (id !== uid || unread.error || fans.error || talk.error) return;
+  document.querySelectorAll('[data-nav=Inbox]').forEach(b => b.dataset.badge = unread.count || '');
+  const now = { message: unread.data[0]?.id || 0, fans: fans.count, talk: talk.count };
+  if (seen) {
+    if (now.message > seen.message) alertUser('You have a new message');
+    else if (now.fans > seen.fans) alertUser('You have a new follower');
+    else if (now.talk > seen.talk) alertUser('New comment on your post');
+    now.message = Math.max(now.message, seen.message);
+  }
+  seen = now;
 }
 function every(job, view = run) {
   if (view !== run) return;
@@ -411,28 +521,47 @@ async function inbox() {
   return [el('h2', { textContent: 'Inbox' }), btn('Find people', () => go('explore')), box];
 }
 
+const clock = d => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const stamp = d => (new Date(d).toDateString() === new Date().toDateString() ? 'Today ' : new Date(d).toLocaleDateString([], { day: 'numeric', month: 'short' }) + ', ') + clock(d);
 async function chat(other) {
   if (needProfile()) return [];
   const view = run;
   const person = check(await db.from('profiles').select(PERSON).eq('id', other).maybeSingle());
   const avatar = await sign([person.avatar_path]);
-  const list = el('div', { className: 'thread' }), bar = el('div', { className: 'rightcard', hidden: true });
+  const list = el('div', { className: 'thread' }), bar = el('div', { className: 'request', hidden: true });
   const urls = {};
   let last;
   const choose = accepted => async () => {
     check(await db.from('chat_choices').upsert({ user_id: uid, other_id: other, accepted }));
     go(accepted ? 'chat' : 'inbox', other);
   };
+  const toEnd = () => { list.scrollTop = list.scrollHeight; };
+  const draw = rows => {
+    const gap = (a, b) => !a || !b || new Date(b.created_at) - new Date(a.created_at) > 900000;
+    list.replaceChildren(...rows.flatMap((m, i) => {
+      const mine = m.sender_id === uid, before = rows[i - 1], after = rows[i + 1];
+      const first = gap(before, m) || before.sender_id !== m.sender_id;
+      const end = gap(m, after) || after.sender_id !== m.sender_id;
+      const content = m.media_path ? media(m, urls) : el('span', { textContent: m.body });
+      if (m.media_path) content.onload = content.onloadedmetadata = toEnd;
+      const line = el('div', { className: 'msg' + (mine ? ' mine' : '') + (first ? ' first' : '') + (end ? ' end' : ''), title: stamp(m.created_at) },
+        !mine && (end ? face(person, avatar) : el('span', { className: 'gap' })),
+        el('div', { className: 'stack' }, m.media_path && content, (!m.media_path || m.body) && el('div', { className: 'bubble' + (mine ? ' mine' : '') }, m.media_path ? m.body : content)));
+      return [gap(before, m) && el('div', { className: 'when', textContent: stamp(m.created_at) }), line,
+        mine && !after && el('div', { className: 'seen', textContent: m.read_at ? 'Seen' : 'Delivered' })].filter(Boolean);
+    }));
+    if (!rows.length) list.append(face(person, avatar, 'avatar big'), el('div', { className: 'when', textContent: 'Say hello to ' + person.display_name }));
+  };
   const load = async () => {
     const rows = check(await db.from('messages').select('*').or(`and(sender_id.eq.${uid},recipient_id.eq.${other}),and(sender_id.eq.${other},recipient_id.eq.${uid})`).order('id', { ascending: false }).limit(100)).reverse();
-    if (view !== run || rows.at(-1)?.id === last) return;
+    const key = rows.at(-1)?.id + ':' + rows.filter(m => m.read_at).length;
+    if (view !== run || key === last) return;
     Object.assign(urls, await sign(rows.map(m => m.media_path).filter(x => x && !urls[x]), 'chat'));
-    last = rows.at(-1)?.id;
-    list.replaceChildren(...rows.map(m => el('div', { className: m.sender_id === uid ? 'bubble mine' : 'bubble' }, media(m, urls),
-      m.body && el('span', { textContent: m.body }), el('small', { textContent: new Date(m.created_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) }))));
+    last = key;
+    draw(rows);
     check(await db.from('messages').update({ read_at: new Date().toISOString() }).eq('recipient_id', uid).eq('sender_id', other).is('read_at', null));
     badge();
-    setTimeout(() => window.scrollTo(0, document.body.scrollHeight), 100);
+    setTimeout(toEnd, 50);
   };
   const [choice, sent, following, fan] = await Promise.all([
     db.from('chat_choices').select('accepted').eq('user_id', uid).eq('other_id', other).maybeSingle().then(check),
@@ -440,43 +569,53 @@ async function chat(other) {
     db.from('follows').select('followee_id').eq('follower_id', uid).eq('followee_id', other).then(check),
     db.from('follows').select('follower_id').eq('follower_id', other).eq('followee_id', uid).then(check)]);
   await load();
-  const got = list.querySelector('.bubble:not(.mine)');
+  const got = list.querySelector('.bubble:not(.mine), .msg:not(.mine)');
   if (got && (choice?.accepted === false || (!choice && !sent.length && !(following.length && fan.length)))) {
     bar.hidden = false;
-    const yes = btn('Accept', () => act(yes, choose(true))), no = btn('Decline', () => act(no, choose(false)));
+    const yes = btn('Accept', () => act(yes, choose(true)), 'pill primary'), no = btn('Decline', () => act(no, choose(false)));
     bar.append(el('p', { textContent: choice ? 'You declined this person. Accept to let them message you again.' : person.display_name + ' wants to message you.' }), el('div', { className: 'row' }, yes, no));
   }
-  const text = el('input', { placeholder: 'Message…', maxLength: 1000 });
+  const text = el('input', { placeholder: 'Message…', maxLength: 1000, autocomplete: 'off' });
   let attached;
   const chip = el('div', { className: 'status' });
-  const clear = () => { attached = null; chip.textContent = ''; };
-  const attach = picker('📷', 'attach', 'image/*,video/*', (f, input) => {
-    attached = f; input.value = '';
-    chip.replaceChildren((f.type.startsWith('video') ? 'Video' : 'Photo') + ' ready to send ', btn('Remove', clear, 'link'));
-  });
-  const send = el('button', { className: 'pill', textContent: 'Send' });
-  const form = el('form', { className: 'chatbar' }, chip, el('div', { className: 'row' }, attach, text, send));
+  const clear = () => { attached = null; chip.replaceChildren(); ready(); };
+  const ready = () => { send.hidden = !attached && !text.value.trim(); };
+  const chosen = (f, input) => {
+    attached = f; input.value = ''; menu.hidden = true;
+    const video = f.type.startsWith('video'), src = URL.createObjectURL(f);
+    chip.replaceChildren(el(video ? 'video' : 'img', { src, className: 'thumb' }), (video ? 'Video' : 'Photo') + ' ready to send ', btn('Remove', clear, 'link'));
+    ready();
+  };
+  const menu = el('div', { className: 'plusmenu', hidden: true }, picker('🖼 Photo', 'item', 'image/*', chosen), picker('🎬 Video', 'item', 'video/*', chosen));
+  const plus = btn('+', () => { menu.hidden = !menu.hidden; }, 'plusbtn');
+  plus.ariaLabel = 'Add photo or video';
+  const send = el('button', { className: 'pill send', textContent: '↑', ariaLabel: 'Send', hidden: true });
+  text.oninput = ready;
+  const form = el('form', { className: 'chatbar' }, chip, el('div', { className: 'row' }, el('div', { className: 'attach' }, plus, menu), text, send));
   form.onsubmit = e => {
     e.preventDefault();
     act(send, async () => {
       const f = attached, body = text.value.trim();
       if (!body && !f) return;
-      send.textContent = 'Sending…';
+      send.textContent = '…';
       try {
         const path = f ? await upload(f, 'chat', uid + '/' + other) : null;
         check(await db.from('messages').insert({ sender_id: uid, recipient_id: other, body, media_path: path, media_type: f ? f.type.split('/')[0] : null }));
-        form.reset(); clear();
+        text.value = ''; clear();
         await load();
       } catch (error) {
         if (!/row-level security/i.test(error.message)) throw error;
         say('Not sent. You can send one request until they reply or accept.');
-      } finally { send.textContent = 'Send'; }
+      } finally { send.textContent = '↑'; }
     });
   };
   every(load, view);
-  return [el('div', { className: 'row' }, btn('←', () => go('inbox')), face(person, avatar), btn(person.display_name, () => go('profile', other), 'link')), list, bar, form];
+  const head = el('div', { className: 'chathead' }, btn('‹', () => go('inbox'), 'link back'), face(person, avatar),
+    el('button', { type: 'button', className: 'link', onclick: () => go('profile', other) }, el('b', { textContent: person.display_name }), el('small', { textContent: '@' + person.username })));
+  setTimeout(toEnd, 100);
+  return [el('div', { className: 'chatscreen' }, head, list, bar, form)];
 }
-const views = { home, explore, profile, inbox, chat, create, edit, post };
+const views = { home, explore, profile, inbox, chat, create, edit, post, settings };
 
 async function go(name, arg) {
   const mine = ++run, view = $('view');
@@ -502,7 +641,7 @@ async function loadMe() {
 
 export async function start(client, user) {
   if (uid === user.id) return;
-  db = client; uid = user.id; me = null;
+  db = client; uid = user.id; me = null; seen = null;
   document.querySelectorAll('[data-nav]').forEach(b => b.onclick = async () => {
     const to = b.dataset.nav.toLowerCase();
     go(to);
@@ -511,6 +650,7 @@ export async function start(client, user) {
   $('search').onkeydown = e => { if (e.key === 'Enter') go('explore', e.target.value); };
   try { await loadMe(); } catch (e) { say('Could not load your profile.'); }
   go('home');
+  pushOn().catch(() => {});
   badge();
   clearInterval(badgeTimer);
   badgeTimer = setInterval(badge, 10000);
